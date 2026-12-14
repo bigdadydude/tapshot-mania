@@ -231,6 +231,8 @@ export const BALLS: BallKit[] = [
     skill: "每次绝杀开窗5秒；绝杀进球后下一球×2；若操作过，下一钟减半；奖励不叠加",
     heat: false,
     champ: true,
+    src: "/game/balls/champ.png?v=1",
+    fallback: "/game/balls/champ.png?v=1",
     wrap: "ground",
     score: "normal",
     phys: {
