@@ -875,12 +875,14 @@ function BallThumb({ kit, large = false }: { kit: (typeof BALLS)[number]; large?
   }
   if (kit.id === "champ") {
     return (
-      <span
-        className={`${big} overflow-hidden rounded-full shadow-inner`}
-        style={{
-          background:
-            "linear-gradient(90deg, #c62828 0%, #c62828 50%, #1565c0 50%, #1565c0 100%)",
-        }}
+      <img
+        src={kit.src ?? kit.fallback}
+        alt=""
+        width={large ? 80 : 64}
+        height={large ? 80 : 64}
+        decoding="async"
+        draggable={false}
+        className={`${big} rounded-full object-cover shadow-inner`}
       />
     );
   }

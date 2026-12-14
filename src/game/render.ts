@@ -1901,28 +1901,34 @@ function drawChampBall(ctx: CanvasRenderingContext2D, ball: Ball, lit: boolean) 
 	ctx.clip();
 	ctx.save();
 	ctx.rotate(spin);
-	ctx.fillStyle = "#c62828";
-	ctx.fillRect(-r - 1, -r - 1, r + 1, r * 2 + 2);
-	ctx.fillStyle = "#1565c0";
-	ctx.fillRect(0, -r - 1, r + 1, r * 2 + 2);
-	const seam = ctx.createRadialGradient(-r * 0.2, -r * 0.28, r * 0.1, 0, 0, r * 1.05);
-	seam.addColorStop(0, "rgba(255,255,255,0.22)");
-	seam.addColorStop(0.55, "rgba(0,0,0,0)");
-	seam.addColorStop(1, "rgba(0,0,0,0.28)");
-	ctx.fillStyle = seam;
-	ctx.fillRect(-r - 1, -r - 1, r * 2 + 2, r * 2 + 2);
-	ctx.strokeStyle = "rgba(255, 236, 180, 0.85)";
-	ctx.lineWidth = Math.max(1.4, r * 0.07);
-	ctx.beginPath();
-	ctx.moveTo(0, -r);
-	ctx.lineTo(0, r);
-	ctx.stroke();
-	ctx.beginPath();
-	ctx.arc(0, 0, r * 0.55, -Math.PI * 0.55, Math.PI * 0.55);
-	ctx.stroke();
-	ctx.beginPath();
-	ctx.arc(0, 0, r * 0.55, Math.PI * 0.45, Math.PI * 1.55);
-	ctx.stroke();
+	const texture = ballImage("champ");
+	if (texture) {
+		ctx.drawImage(texture, -r, -r, r * 2, r * 2);
+	} else {
+		// Keep the old procedural look only while the supplied texture is loading.
+		ctx.fillStyle = "#c62828";
+		ctx.fillRect(-r - 1, -r - 1, r + 1, r * 2 + 2);
+		ctx.fillStyle = "#1565c0";
+		ctx.fillRect(0, -r - 1, r + 1, r * 2 + 2);
+		const seam = ctx.createRadialGradient(-r * 0.2, -r * 0.28, r * 0.1, 0, 0, r * 1.05);
+		seam.addColorStop(0, "rgba(255,255,255,0.22)");
+		seam.addColorStop(0.55, "rgba(0,0,0,0)");
+		seam.addColorStop(1, "rgba(0,0,0,0.28)");
+		ctx.fillStyle = seam;
+		ctx.fillRect(-r - 1, -r - 1, r * 2 + 2, r * 2 + 2);
+		ctx.strokeStyle = "rgba(255, 236, 180, 0.85)";
+		ctx.lineWidth = Math.max(1.4, r * 0.07);
+		ctx.beginPath();
+		ctx.moveTo(0, -r);
+		ctx.lineTo(0, r);
+		ctx.stroke();
+		ctx.beginPath();
+		ctx.arc(0, 0, r * 0.55, -Math.PI * 0.55, Math.PI * 0.55);
+		ctx.stroke();
+		ctx.beginPath();
+		ctx.arc(0, 0, r * 0.55, Math.PI * 0.45, Math.PI * 1.55);
+		ctx.stroke();
+	}
 	ctx.restore();
 	if (lit) {
 		const shade = ctx.createRadialGradient(0, 0, r * 0.5, 0, 0, r);
