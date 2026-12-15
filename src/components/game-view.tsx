@@ -889,7 +889,7 @@ function BallThumb({ kit, large = false }: { kit: (typeof BALLS)[number]; large?
   if (kit.id === "anti" || kit.id === "anti2") {
     return (
       <img
-        src={kit.src ?? kit.fallback ?? "/game/balls/anti2.png?v=1"}
+        src={kit.src ?? kit.fallback ?? "/game/balls/anti2.png?v=2"}
         alt=""
         width={large ? 80 : 64}
         height={large ? 80 : 64}
