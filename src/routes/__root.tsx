@@ -26,7 +26,7 @@ export const Route = createRootRoute({
       { rel: "stylesheet", href: appCss },
       { rel: "manifest", href: "/__grok/manifest.webmanifest" },
       { rel: "apple-touch-icon", href: "/__grok/icon-180.png" },
-      { rel: "preload", href: "/game/balls/plain.webp?v=5", as: "image", type: "image/webp" },
+      { rel: "preload", href: "/game/balls/plain.webp?v=7", as: "image", type: "image/webp" },
       { rel: "preload", href: "/game/balls/lava.webp?v=5", as: "image", type: "image/webp" },
       { rel: "preload", href: "/game/balls/glass.webp?v=5", as: "image", type: "image/webp" },
       { rel: "preconnect", href: "https://fonts.googleapis.com" },

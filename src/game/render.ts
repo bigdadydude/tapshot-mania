@@ -1959,6 +1959,12 @@ function drawAntiBall(ctx: CanvasRenderingContext2D, ball: Ball, lit: boolean, t
 	ctx.clip();
 	ctx.save();
 	ctx.rotate(spin);
+	const texture = ballImage("anti2");
+	if (texture) {
+		ctx.drawImage(texture, -r, -r, r * 2, r * 2);
+		ctx.restore();
+	} else {
+	// Keep the old procedural look only while the supplied texture is loading.
 	const skin = ctx.createRadialGradient(-r * 0.25, -r * 0.3, r * 0.06, r * 0.1, r * 0.15, r * 1.1);
 	skin.addColorStop(0, "#b8f0ff");
 	skin.addColorStop(0.35, "#5a7dff");
@@ -1975,6 +1981,7 @@ function drawAntiBall(ctx: CanvasRenderingContext2D, ball: Ball, lit: boolean, t
 	ctx.ellipse(0, 0, r * 0.72, r * 0.28, time * 0.9, 0, Math.PI * 2);
 	ctx.stroke();
 	ctx.restore();
+	}
 	if (lit) {
 		const shade = ctx.createRadialGradient(0, 0, r * 0.4, 0, 0, r);
 		shade.addColorStop(0, "rgba(0,0,0,0)");
@@ -2038,10 +2045,40 @@ function drawMazePit(ctx: CanvasRenderingContext2D, pit: { x: number; y: number;
 }
 
 function drawYellowBall(ctx: CanvasRenderingContext2D, ball: Ball, lit: boolean) {
-	const { x, y, r, squash } = ball;
+	const { x, y, r, spin, squash } = ball;
 	ctx.save();
 	ctx.translate(x, y + (squash < 1 ? r * (1 - squash) : 0));
 	ctx.scale(1 / squash, squash);
+	const texture = ballImage("rubber");
+	if (texture) {
+		ctx.save();
+		ctx.beginPath();
+		ctx.arc(0, 0, r, 0, Math.PI * 2);
+		ctx.clip();
+		ctx.rotate(spin);
+		ctx.drawImage(texture, -r, -r, r * 2, r * 2);
+		ctx.restore();
+		if (lit) {
+			const shade = ctx.createRadialGradient(0, 0, r * 0.45, 0, 0, r);
+			shade.addColorStop(0, "rgba(0,0,0,0)");
+			shade.addColorStop(1, "rgba(120,70,0,0.28)");
+			ctx.fillStyle = shade;
+			ctx.beginPath();
+			ctx.arc(0, 0, r, 0, Math.PI * 2);
+			ctx.fill();
+			const spec = ctx.createRadialGradient(-r * 0.32, -r * 0.38, 0, -r * 0.22, -r * 0.28, r * 0.5);
+			spec.addColorStop(0, "rgba(255,255,255,0.55)");
+			spec.addColorStop(0.35, "rgba(255,255,220,0.12)");
+			spec.addColorStop(1, "rgba(255,255,255,0)");
+			ctx.fillStyle = spec;
+			ctx.beginPath();
+			ctx.arc(0, 0, r, 0, Math.PI * 2);
+			ctx.fill();
+		}
+		ctx.restore();
+		return;
+	}
+	// Keep the old procedural look only while the supplied texture is loading.
 	const skin = ctx.createRadialGradient(-r * 0.28, -r * 0.32, r * 0.06, r * 0.1, r * 0.15, r * 1.05);
 	skin.addColorStop(0, "#ffe566");
 	skin.addColorStop(0.45, "#ffd000");
@@ -2301,6 +2338,17 @@ function drawRainBall(ctx: CanvasRenderingContext2D, ball: Ball, lit: boolean) {
 	ctx.save();
 	ctx.translate(x, y + (squash < 1 ? r * (1 - squash) : 0));
 	ctx.scale(1 / squash, squash);
+	const texture = ballImage("rain");
+	if (texture) {
+		ctx.save();
+		ctx.beginPath();
+		ctx.arc(0, 0, r, 0, Math.PI * 2);
+		ctx.clip();
+		ctx.rotate(spin);
+		ctx.drawImage(texture, -r, -r, r * 2, r * 2);
+		ctx.restore();
+	} else {
+	// Keep the old procedural look only while the supplied texture is loading.
 	const skin = ctx.createRadialGradient(-r * 0.28, -r * 0.34, r * 0.08, 0, 0, r * 1.05);
 	skin.addColorStop(0, "#f2fff6");
 	skin.addColorStop(0.35, "#8dffb8");
@@ -2318,7 +2366,9 @@ function drawRainBall(ctx: CanvasRenderingContext2D, ball: Ball, lit: boolean) {
 	ctx.arc(0, 0, r * 0.72, -0.4, 2.4);
 	ctx.stroke();
 	ctx.restore();
-	if (lit) {
+	}
+	// The old broad white glare would wash out the supplied binary texture; keep it only for the loading fallback.
+	if (lit && !texture) {
 		const highlight = ctx.createRadialGradient(-r * 0.3, -r * 0.35, 0, 0, 0, r);
 		highlight.addColorStop(0, "rgba(255,255,255,0.85)");
 		highlight.addColorStop(1, "rgba(0,0,0,0)");

@@ -888,23 +888,27 @@ function BallThumb({ kit, large = false }: { kit: (typeof BALLS)[number]; large?
   }
   if (kit.id === "anti" || kit.id === "anti2") {
     return (
-      <span
-        className={`${big} rounded-full shadow-inner`}
-        style={{
-          background:
-            "radial-gradient(circle at 32% 28%, #b8f0ff 0%, #5a7dff 40%, #2a1a6e 75%, #0a0618 100%)",
-        }}
+      <img
+        src={kit.src ?? kit.fallback ?? "/game/balls/anti2.png?v=2"}
+        alt=""
+        width={large ? 80 : 64}
+        height={large ? 80 : 64}
+        decoding="async"
+        draggable={false}
+        className={`${big} rounded-full object-cover shadow-inner`}
       />
     );
   }
   if (kit.id === "rubber") {
     return (
-      <span
-        className={`${kit.rScale && kit.rScale < 1 ? small : big} rounded-full shadow-inner`}
-        style={{
-          background:
-            "radial-gradient(circle at 32% 30%, #ffe566 0%, #ffd000 45%, #e6a800 100%)",
-        }}
+      <img
+        src={kit.src ?? kit.fallback}
+        alt=""
+        width={large ? 44 : 36}
+        height={large ? 44 : 36}
+        decoding="async"
+        draggable={false}
+        className={`${kit.rScale && kit.rScale < 1 ? small : big} rounded-full object-cover shadow-inner`}
       />
     );
   }
@@ -923,13 +927,14 @@ function BallThumb({ kit, large = false }: { kit: (typeof BALLS)[number]; large?
   }
   if (kit.id === "rain") {
     return (
-      <span
-        className={`${big} overflow-hidden rounded-full shadow-inner`}
-        style={{
-          background:
-            "repeating-linear-gradient(180deg, #b8ffc8 0 3px, #0a1f12 3px 6px), radial-gradient(circle at 35% 28%, #6dff9a 0%, #0a2818 70%, #020805 100%)",
-          backgroundBlendMode: "screen",
-        }}
+      <img
+        src={kit.src ?? kit.fallback}
+        alt=""
+        width={large ? 80 : 64}
+        height={large ? 80 : 64}
+        decoding="async"
+        draggable={false}
+        className={`${big} rounded-full object-cover shadow-inner`}
       />
     );
   }
