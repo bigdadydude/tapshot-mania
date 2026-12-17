@@ -1757,7 +1757,7 @@ test("PR31 动态颜色跟块移动；黑洞未亮green与叠层一次领奖", (
 });
 
 test("标题和开发者场景条都有蓝图，其它场景配色不动", () => {
-  assert.deepEqual(SCENE_LABELS.map((item) => item.name), ["街头", "监狱", "都市", "列车", "蓝图"]);
+  assert.deepEqual(SCENE_LABELS.map((item) => item.name), ["街头", "监狱", "都市", "列车", "蓝图", "工厂"]);
   setScene("blueprint");
   assert.equal(getScene().id, "blueprint");
   assert.equal(getScene().name, "蓝图");

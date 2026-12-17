@@ -689,14 +689,16 @@ function TitleCard({
                     ? "蒸汽客车首球发车，到站停靠5秒；旅程随游戏时间变长"
                     : sceneId === "blueprint"
                       ? "网格方块会凸出来挡路，可以跳过，球也会被弹开"
-                      : "点击弹跳，把球投进左右篮筐"}
+                      : sceneId === "factory"
+                        ? "按红黄蓝按钮压扁流水线机械篮球，漏掉会发射入场；撞晕推进液压机拿高分"
+                        : "点击弹跳，把球投进左右篮筐"}
         </p>
         <p className="mt-1 text-xs text-subtle">
           {playMode === "rogue" ? `最远第 ${best} 关` : `最高 ${best}`}
         </p>
       </div>
 
-      <div className="pointer-events-auto mb-2 grid w-full max-w-sm grid-cols-5 gap-1">
+      <div className="pointer-events-auto mb-2 grid w-full max-w-sm grid-cols-3 gap-1.5">
         {SCENE_LABELS.map((s) => {
           const on = sceneId === s.id;
           return (
@@ -900,12 +902,13 @@ function BallThumb({ kit, large = false }: { kit: (typeof BALLS)[number]; large?
     );
   }
   if (kit.id === "rubber") {
+    const sz = kit.rScale && kit.rScale < 1 ? (large ? 44 : 36) : large ? 80 : 64;
     return (
       <img
         src={kit.src ?? kit.fallback}
         alt=""
-        width={large ? 44 : 36}
-        height={large ? 44 : 36}
+        width={sz}
+        height={sz}
         decoding="async"
         draggable={false}
         className={`${kit.rScale && kit.rScale < 1 ? small : big} rounded-full object-cover shadow-inner`}

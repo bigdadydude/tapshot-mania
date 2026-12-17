@@ -26,6 +26,12 @@ type AudioApi = {
   playBgm: () => void;
   stopBgm: () => void;
   buzzer: () => void;
+  factoryBeat: () => void;
+  factoryButton: (ok: boolean) => void;
+  factoryCrush: () => void;
+  factoryLaunch: () => void;
+  factoryBlast: () => void;
+  factoryZap: () => void;
 };
 
 const RIM_GAP = 0.85;
@@ -460,6 +466,35 @@ export function createAudio(): AudioApi {
         return;
       }
       osc(220, 0.4, "sawtooth", 0.12, -80);
+    },
+    factoryBeat() {
+      osc(96, 0.08, "sine", 0.09, -46);
+      noise(0.035, 0.03, 900, 3200, 0.002);
+    },
+    factoryButton(ok) {
+      if (ok) {
+        osc(540, 0.07, "triangle", 0.1, 220);
+        osc(820, 0.09, "sine", 0.08, 120);
+      } else {
+        osc(170, 0.14, "sawtooth", 0.11, -55);
+      }
+    },
+    factoryCrush() {
+      osc(84, 0.24, "sawtooth", 0.16, -48);
+      noise(0.22, 0.18, 120, 1800, 0.004);
+      osc(420, 0.12, "triangle", 0.09, 180);
+    },
+    factoryLaunch() {
+      noise(0.28, 0.14, 180, 2600, 0.01);
+      osc(260, 0.22, "sawtooth", 0.11, -130);
+    },
+    factoryBlast() {
+      osc(92, 0.3, "sawtooth", 0.18, -56);
+      noise(0.32, 0.22, 80, 1400, 0.005);
+    },
+    factoryZap() {
+      osc(980, 0.22, "sawtooth", 0.14, -640);
+      noise(0.18, 0.14, 1800, 6200, 0.003);
     },
   };
 }

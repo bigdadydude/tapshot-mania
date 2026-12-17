@@ -339,6 +339,7 @@ export function drawScene(
 		if (gfx.clouds !== "off") drawSkyClouds(ctx, world, cloudT, 0, world.floorY * 0.4, cloudSx, cloudSy);
 	});
 	else if (backdrop === "blueprint") drawBlueprint(ctx, world, blueprintHudBar(world).bottom);
+	else if (backdrop === "factory") { /* drawn in afterCourt via drawFactoryBackdrop */ }
 	else if (backdrop === "train") {
 		// Street sky sheet. Cloud size uses the street band. Trees still paint after both cloud passes.
 		drawOpenSky(ctx, world, cloudT, cloudSx, cloudSy, false, 0, world.floorY, world.floorY);
@@ -362,8 +363,9 @@ export function drawScene(
 		drawTrainBackdrop(ctx, world, paintClouds);
 	}
 	else if (backdrop === "street") {
-		// Graffiti sits above the day-cycle tint; wall/court get the wash first.
-		drawWall(ctx, world, cloudT, cloudSx, cloudSy, null, gfx.clouds !== "off");
+		// Multi-layer day/night cycle: dynamic sky + celestial bodies behind wall & clouds,
+		// then realistic multiply lighting + dusk raking sun / night court floodlights over wall & court.
+		drawWall(ctx, world, cloudT, cloudSx, cloudSy, null, gfx.clouds !== "off", time);
 		drawCourt(ctx, world);
 		drawStreetDayCycle(ctx, world, time);
 		drawGraffiti(ctx, world, graf);
@@ -842,9 +844,12 @@ function timerFillRed(img: CanvasImageSource & { naturalWidth?: number; naturalH
 }
 
 const CLOUD_LAYERS = [
-	{ speed: 0.4, size0: 0.2, size1: 0.36, y0: -0.22, y1: 0.22, n: 2 },
-	{ speed: 0.68, size0: 0.28, size1: 0.46, y0: 0.22, y1: 0.52, n: 2 },
-	{ speed: 1, size0: 0.44, size1: 0.68, y0: 0.9, y1: 1.14, n: 2 },
+	// Far high-altitude layer: small airy ribbons & wisps, subtle opacity
+	{ speed: 0.30, size0: 0.16, size1: 0.28, y0: 0.05, y1: 0.25, n: 2, alpha: 0.72, kinds: [2, 3] },
+	// Mid-sky layer: distinct medium-large asymmetric cumulus, well separated
+	{ speed: 0.58, size0: 0.38, size1: 0.58, y0: 0.36, y1: 0.56, n: 2, alpha: 0.88, kinds: [0, 1, 4] },
+	// Near horizon layer: single grand heroic cloud bank peeking above wall/skyline (never piles up!)
+	{ speed: 0.92, size0: 0.64, size1: 0.90, y0: 0.84, y1: 1.04, n: 1, alpha: 0.95, kinds: [0, 1, 4, 5] },
 ];
 
 type SkyInst = {
@@ -860,22 +865,20 @@ type SkyInst = {
 let skyInsts: SkyInst[] | null = null;
 let skyShiftPrev = 0;
 let skyWorldW = 0;
+let skySceneId = "";
 
-function pickCloudKind(n: number) {
-	const weights = Array.from({ length: n }, (_, i) => (i === 0 ? 0.28 : 1));
-	let t = Math.random() * weights.reduce((a, b) => a + b, 0);
-	for (let i = 0; i < n; i++) {
-		t -= weights[i]!;
-		if (t <= 0) return i;
-	}
-	return n - 1;
+function pickCloudKind(n: number, preferred?: readonly number[], avoid?: number) {
+	const pool = preferred ? preferred.filter((k) => k < n) : [];
+	const candidates = pool.length > 0 ? pool : Array.from({ length: n }, (_, i) => i);
+	const filtered = candidates.length > 1 && avoid !== undefined ? candidates.filter((k) => k !== avoid) : candidates;
+	return filtered[Math.floor(Math.random() * filtered.length)] ?? 0;
 }
 
-function rollInst(layer: number, nKind: number): Omit<SkyInst, "x"> {
+function rollInst(layer: number, nKind: number, avoidKind?: number): Omit<SkyInst, "x"> {
 	const L = CLOUD_LAYERS[layer]!;
 	return {
 		layer,
-		kind: pickCloudKind(nKind),
+		kind: pickCloudKind(nKind, L.kinds, avoidKind),
 		y01: L.y0 + Math.random() * (L.y1 - L.y0),
 		h01: L.size0 + Math.random() * (L.size1 - L.size0),
 		overRidge: Math.random() < 0.5,
@@ -902,17 +905,29 @@ function drawSkyClouds(
 	if (band < 10) return;
 	const imgs = cloudImages();
 	if (imgs.length === 0) return;
-	const reset = !skyInsts || skyWorldW !== world.w || cloudShift + 80 < skyShiftPrev || skyInsts.some((c) => c.kind >= imgs.length);
+	const sceneId = getScene().id;
+	const reset =
+		!skyInsts ||
+		skyWorldW !== world.w ||
+		skySceneId !== sceneId ||
+		cloudShift + 80 < skyShiftPrev ||
+		skyInsts.some((c) => c.kind >= imgs.length);
 	if (reset) {
 		skyInsts = [];
 		skyWorldW = world.w;
+		skySceneId = sceneId;
 		skyShiftPrev = cloudShift;
 		CLOUD_LAYERS.forEach((L, layer) => {
+			let prevKind: number | undefined;
 			for (let i = 0; i < L.n; i++) {
-				const inst = { ...rollInst(layer, imgs.length), x: 0 };
+				const inst = { ...rollInst(layer, imgs.length, prevKind), x: 0 };
+				prevKind = inst.kind;
 				const img = imgs[inst.kind] ?? imgs[0]!;
 				const { dw } = cloudSize(img, band, inst.h01);
-				inst.x = Math.random() * (world.w + dw) - dw * 0.5;
+				// Evenly distribute horizontal slots across the sky so clouds never clump together
+				const span = world.w + dw * 0.9;
+				const slot = (i + 0.15 + Math.random() * 0.45) / Math.max(1, L.n);
+				inst.x = slot * span - dw * 0.45;
 				skyInsts!.push(inst);
 			}
 		});
@@ -920,21 +935,28 @@ function drawSkyClouds(
 	const dx = cloudShift - skyShiftPrev;
 	skyShiftPrev = cloudShift;
 	ctx.save();
-	ctx.imageSmoothingEnabled = false;
+	// Crisp pixel-art clouds on Street; smooth volumetric clouds on Prison / City / Train
+	const smoothClouds = sceneId !== "street";
+	ctx.imageSmoothingEnabled = smoothClouds;
+	if (smoothClouds) ctx.imageSmoothingQuality = "high";
 	for (const inst of skyInsts!) {
 		const img = imgs[inst.kind] ?? imgs[0]!;
 		let { dw, dh } = cloudSize(img, band, inst.h01);
 		inst.x += dx * CLOUD_LAYERS[inst.layer]!.speed;
-		if (inst.x > world.w + dw * 0.5) {
-			Object.assign(inst, rollInst(inst.layer, imgs.length));
+		if (inst.x > world.w + dw * 0.55) {
+			const sibling = skyInsts!.find((o) => o !== inst && o.layer === inst.layer);
+			Object.assign(inst, rollInst(inst.layer, imgs.length, sibling?.kind));
 			const next = imgs[inst.kind] ?? imgs[0]!;
 			({ dw, dh } = cloudSize(next, band, inst.h01));
-			inst.x = -dw * 0.62;
+			// Ensure comfortable horizontal gap behind any sibling on the same layer
+			const minLeadX = sibling ? Math.min(-dw * 0.85, sibling.x - dw - world.w * 0.35) : -dw * 0.85;
+			inst.x = minLeadX;
 		}
 		const drawImg = imgs[inst.kind] ?? imgs[0]!;
 		({ dw, dh } = cloudSize(drawImg, band, inst.h01));
 		const depth = inst.overRidge ? "front" : "back";
 		if (which !== "all" && which !== depth) continue;
+		ctx.globalAlpha = CLOUD_LAYERS[inst.layer]!.alpha;
 		if (Math.abs(sx - 1) > 0.004 || Math.abs(sy - 1) > 0.004) {
 			ctx.save();
 			ctx.translate(inst.x + dw * 0.5, skyTop + band * inst.y01);
@@ -959,11 +981,30 @@ function drawOpenSky(
 	skyTop: number,
 	skyBot: number,
 	cloudBot: number,
+	streetTime: number | null = null,
 ) {
 	const skyH = skyBot - skyTop;
 	const sky = ensureSkyLayer(world, { skyTop, skyBot });
 	if (sky && skyH > 1) ctx.drawImage(sky, 0, skyTop, world.w, skyH);
-	if (drawClouds) drawSkyClouds(ctx, world, cloudShift, skyTop, cloudBot, cloudSx, cloudSy);
+	// Prison overcast atmosphere: match the gloomy slate-gray sky to Prison's storm clouds!
+	if (getScene().id === "prison" && skyH > 1) {
+		ctx.save();
+		const og = ctx.createLinearGradient(0, skyTop, 0, skyBot);
+		og.addColorStop(0, "rgba(68, 78, 92, 0.86)");
+		og.addColorStop(0.5, "rgba(104, 114, 128, 0.84)");
+		og.addColorStop(1, "rgba(142, 152, 164, 0.80)");
+		ctx.fillStyle = og;
+		ctx.fillRect(0, skyTop, world.w, skyH);
+		ctx.restore();
+	}
+	const horizonY = streetWallTop(world);
+	if (streetTime !== null) {
+		drawStreetSkyAtmosphere(ctx, world, streetTime, skyTop, horizonY, skyBot);
+	}
+	if (drawClouds) drawSkyClouds(ctx, world, cloudShift, skyTop, Math.max(cloudBot, horizonY), cloudSx, cloudSy);
+	if (streetTime !== null) {
+		drawStreetCloudGrade(ctx, world, streetTime, skyTop, skyBot);
+	}
 }
 
 function clipSpray(
@@ -1035,6 +1076,7 @@ function drawWall(
 	cloudSy = 1,
 	graf: { show: GrafKey | null; incoming: { key: GrafKey; p: number } | null } | null = null,
 	drawClouds = true,
+	streetDayTime: number | null = null,
 ) {
 	const { w, floorY } = world;
 	ctx.fillStyle = "#6a7380";
@@ -1050,7 +1092,7 @@ function drawWall(
 		const skyBot = Math.max(layout.skyBot, layout.oy + layout.dh);
 		// Drift clouds through the open sky + tower window band (opaque masonry covers the rest).
 		const cloudBot = Math.max(layout.skyBot, layout.oy + layout.dh * 0.32);
-		drawOpenSky(ctx, world, time, cloudSx, cloudSy, drawClouds, 0, skyBot, cloudBot);
+		drawOpenSky(ctx, world, time, cloudSx, cloudSy, drawClouds, 0, skyBot, cloudBot, streetDayTime);
 		const wall = ensureWallLayer(world, layout, graf?.show ?? null);
 		if (wall) ctx.drawImage(wall, 0, 0, w, floorY);
 		else {
@@ -1139,70 +1181,367 @@ function drawCourt(ctx: CanvasRenderingContext2D, world: World) {
 	ctx.fillRect(0, floorY, w, 2);
 }
 
-/** Full street day cycle length (seconds): noon → dusk → night → noon. */
+/** Full street day cycle length (seconds): day → golden dusk → midnight floodlights → dawn. */
 const STREET_DAY_PERIOD = 90;
 
-type StreetTint = { r: number; g: number; b: number; a: number };
+type StreetDayPhase = {
+	u: number;
+	/** 0..1 golden-hour sunset intensity (peaks around u = 0.40). */
+	dusk: number;
+	/** 0..1 deep midnight intensity (peaks around u = 0.68). */
+	night: number;
+	/** 0..1 soft rose-gold dawn intensity (peaks around u = 0.90). */
+	dawn: number;
+};
 
-const STREET_DAY_KEYS: { u: number; tint: StreetTint }[] = [
-	{ u: 0.0, tint: { r: 255, g: 210, b: 140, a: 0 } },
-	// 正午：黄色滤镜
-	{ u: 0.1, tint: { r: 255, g: 210, b: 70, a: 0.16 } },
-	{ u: 0.18, tint: { r: 255, g: 200, b: 55, a: 0.22 } },
-	{ u: 0.26, tint: { r: 255, g: 190, b: 140, a: 0.06 } },
-	// 黄昏：红色滤镜
-	{ u: 0.38, tint: { r: 255, g: 72, b: 28, a: 0.3 } },
-	{ u: 0.46, tint: { r: 255, g: 55, b: 22, a: 0.36 } },
-	// 夜晚：紫色滤镜
-	{ u: 0.58, tint: { r: 88, g: 36, b: 168, a: 0.4 } },
-	{ u: 0.72, tint: { r: 70, g: 28, b: 150, a: 0.46 } },
-	{ u: 0.86, tint: { r: 110, g: 70, b: 170, a: 0.18 } },
-	{ u: 1.0, tint: { r: 255, g: 210, b: 140, a: 0 } },
-];
+function smoothPulse(u: number, rise0: number, peak0: number, peak1: number, fall1: number) {
+	const sm = (t: number) => {
+		const c = Math.max(0, Math.min(1, t));
+		return c * c * (3 - 2 * c);
+	};
+	if (u <= rise0 || u >= fall1) return 0;
+	if (u < peak0) return sm((u - rise0) / Math.max(0.001, peak0 - rise0));
+	if (u <= peak1) return 1;
+	return 1 - sm((u - peak1) / Math.max(0.001, fall1 - peak1));
+}
 
-function lerpStreetTint(a: StreetTint, b: StreetTint, t: number): StreetTint {
-	const s = t * t * (3 - 2 * t);
+function streetDayPhase(time: number): StreetDayPhase {
+	const u = (((time % STREET_DAY_PERIOD) + STREET_DAY_PERIOD) % STREET_DAY_PERIOD) / STREET_DAY_PERIOD;
 	return {
-		r: a.r + (b.r - a.r) * s,
-		g: a.g + (b.g - a.g) * s,
-		b: a.b + (b.b - a.b) * s,
-		a: a.a + (b.a - a.a) * s,
+		u,
+		dusk: smoothPulse(u, 0.24, 0.37, 0.45, 0.58),
+		night: smoothPulse(u, 0.48, 0.60, 0.78, 0.90),
+		dawn: smoothPulse(u, 0.80, 0.88, 0.93, 1.0),
 	};
 }
 
-function streetTintAt(time: number): StreetTint {
-	const period = STREET_DAY_PERIOD;
-	const u = (((time % period) + period) % period) / period;
-	const keys = STREET_DAY_KEYS;
-	for (let i = 0; i < keys.length - 1; i++) {
-		const a = keys[i]!;
-		const b = keys[i + 1]!;
-		if (u >= a.u && u <= b.u) {
-			const span = b.u - a.u || 1;
-			return lerpStreetTint(a.tint, b.tint, (u - a.u) / span);
-		}
+/** Deterministic starfield for street midnight sky. */
+const STREET_STARS = Array.from({ length: 34 }, (_, i) => {
+	const s1 = Math.sin((i + 1) * 127.1) * 43758.5453;
+	const s2 = Math.sin((i + 1) * 311.7) * 43758.5453;
+	const s3 = Math.sin((i + 1) * 74.7) * 43758.5453;
+	return {
+		x: s1 - Math.floor(s1),
+		y: 0.04 + (s2 - Math.floor(s2)) * 0.86,
+		r: 0.85 + (s3 - Math.floor(s3)) * 1.45,
+		phase: i * 1.73,
+	};
+});
+
+/** Exact Y coordinate of the Street brick wall coping stone, derived from the live wall layout. */
+function streetWallTop(world: World): number {
+	const img = artImage("wall");
+	if (img) {
+		const lay = wallLayout(world, img);
+		// Street wall image has open sky at the top and opaque brick coping below `skyBot` (~0.455 * floorY)
+		if (lay.skyBot > 12) return lay.skyBot;
+		// When scene.sky.bottom is 0 (wall image baked with sky-transparent PNG), find exact brick line (~0.468 * floorY)
+		return Math.max(world.floorY * 0.468, lay.oy + lay.dh * 0.455);
 	}
-	return keys[keys.length - 1]!.tint;
+	return world.floorY * 0.468;
 }
 
-/** Soft color wash over street sky / wall / court only (ball & HUD drawn later). */
-function drawStreetDayCycle(ctx: CanvasRenderingContext2D, world: World, time: number) {
-	const tint = streetTintAt(time);
-	if (tint.a < 0.004) return;
-	const { w, h, floorY } = world;
-	ctx.save();
-	ctx.fillStyle = `rgba(${tint.r | 0}, ${tint.g | 0}, ${tint.b | 0}, ${tint.a})`;
-	ctx.fillRect(0, 0, w, h);
-	// Night: slight top-down dim so the sky reads darker than the court.
-	const night = Math.max(0, Math.min(1, (tint.b - tint.r) / 80 + tint.a * 0.5));
-	if (night > 0.02) {
-		const g = ctx.createLinearGradient(0, 0, 0, floorY);
-		g.addColorStop(0, `rgba(18, 8, 40, ${0.22 * night})`);
-		g.addColorStop(0.55, `rgba(18, 8, 40, ${0.08 * night})`);
-		g.addColorStop(1, "rgba(18, 8, 40, 0)");
-		ctx.fillStyle = g;
-		ctx.fillRect(0, 0, w, floorY);
+/**
+ * Unified East (right) → West (left) celestial trajectory shared by BOTH the Sun and the Moon!
+ * p = 0: rising at East horizon (right); p = 0.5: highest zenith (center); p = 1: setting at West horizon (left).
+ */
+function celestialArc(p: number, w: number, skyTop: number, horizonY: number) {
+	const t = Math.max(0, Math.min(1, p));
+	const band = Math.max(24, horizonY - skyTop);
+	const x = w * (0.90 - t * 0.80);
+	// Smooth sinusoidal elevation arc along the ecliptic
+	const elev = Math.sin(t * Math.PI);
+	const y = horizonY + 14 - elev * (band * 0.78);
+	return { x, y, elev };
+}
+
+let moonSpriteCache: HTMLCanvasElement | null = null;
+
+/** Offscreen pre-rendered photographic lunar disc with subtle maria craters and realistic curved 3D terminator shadow. */
+function getRealisticMoonSprite(): HTMLCanvasElement | null {
+	if (moonSpriteCache) return moonSpriteCache;
+	if (typeof document === "undefined") return null;
+	const sz = 96;
+	const c = document.createElement("canvas");
+	c.width = sz;
+	c.height = sz;
+	const g = c.getContext("2d");
+	if (!g) return null;
+	const id = g.createImageData(sz, sz);
+	const d = id.data;
+	const cx = sz * 0.5, cy = sz * 0.5, rad = sz * 0.44;
+	const hash2 = (x: number, y: number) => {
+		const n = Math.sin(x * 127.1 + y * 311.7) * 43758.5453;
+		return n - Math.floor(n);
+	};
+	const vnoise = (x: number, y: number) => {
+		const ix = Math.floor(x), iy = Math.floor(y);
+		const fx = x - ix, fy = y - iy;
+		const ux = fx * fx * (3 - 2 * fx), uy = fy * fy * (3 - 2 * fy);
+		const a = hash2(ix, iy), b = hash2(ix + 1, iy);
+		const e = hash2(ix, iy + 1), f = hash2(ix + 1, iy + 1);
+		return a + (b - a) * ux + (e - a) * uy + (a - b - e + f) * ux * uy;
+	};
+	for (let y = 0; y < sz; y++) {
+		for (let x = 0; x < sz; x++) {
+			const dx = (x - cx) / rad;
+			const dy = (y - cy) / rad;
+			const r2 = dx * dx + dy * dy;
+			if (r2 >= 1.04) continue;
+			const r = Math.sqrt(r2);
+			const edgeAlpha = Math.max(0, Math.min(1, (1.02 - r) / 0.08));
+			// 3D sphere normal
+			const nz = Math.sqrt(Math.max(0, 1 - Math.min(1, r2)));
+			// Sunlight hitting the moon from lower-left-front (natural waxing/waning gibbous phase)
+			const ndl = dx * -0.58 + dy * -0.18 + nz * 0.78;
+			// Soft realistic terminator shadow (NOT a harsh flat cartoon crescent!)
+			const phaseLit = Math.max(0, Math.min(1, (ndl + 0.08) / 0.34));
+			// Subtle lunar maria & highland albedo variation
+			const maria =
+				vnoise(dx * 2.8 + 4.1, dy * 2.8 + 2.3) * 0.55 +
+				vnoise(dx * 6.4 + 1.2, dy * 6.4 + 7.8) * 0.30 +
+				vnoise(dx * 13.0 + 3.4, dy * 13.0 + 5.1) * 0.15;
+			const albedo = 0.72 + (maria - 0.45) * 0.38;
+			// Limb darkening & subtle earthshine on the shadow side
+			const limb = 0.78 + nz * 0.22;
+			const lit = Math.max(0.06, phaseLit * albedo * limb);
+			const p = (y * sz + x) * 4;
+			// Cool silver-ivory lunar tones
+			d[p] = Math.round(Math.min(255, lit * 238 + (1 - phaseLit) * 18));
+			d[p + 1] = Math.round(Math.min(255, lit * 242 + (1 - phaseLit) * 24));
+			d[p + 2] = Math.round(Math.min(255, lit * 252 + (1 - phaseLit) * 40));
+			d[p + 3] = Math.round(edgeAlpha * (0.14 + phaseLit * 0.84) * 255);
+		}
 	}
+	g.putImageData(id, 0, 0);
+	moonSpriteCache = c;
+	return moonSpriteCache;
+}
+
+/**
+ * Sky-only atmosphere drawn behind the brick wall & clouds:
+ * Unified East→West ecliptic arc shared by both realistic atmospheric Sun and photographic Moon,
+ * plus sunset horizon scattering, deep midnight indigo + twinkling starfield, and soft dawn.
+ */
+function drawStreetSkyAtmosphere(
+	ctx: CanvasRenderingContext2D,
+	world: World,
+	time: number,
+	skyTop: number,
+	horizonY: number,
+	fillBot: number,
+) {
+	const { dusk, night, dawn, u } = streetDayPhase(time);
+	const { w } = world;
+	const band = Math.max(1, horizonY - skyTop);
+	const fullH = Math.max(band, fillBot - skyTop);
+	ctx.save();
+
+	// 1) Sunset multi-stop horizon sky
+	if (dusk > 0.01) {
+		const g = ctx.createLinearGradient(0, skyTop, 0, horizonY);
+		g.addColorStop(0, `rgba(38, 28, 78, ${0.72 * dusk})`);
+		g.addColorStop(0.42, `rgba(176, 68, 72, ${0.76 * dusk})`);
+		g.addColorStop(0.76, `rgba(242, 134, 58, ${0.84 * dusk})`);
+		g.addColorStop(1, `rgba(255, 204, 114, ${0.90 * dusk})`);
+		ctx.fillStyle = g;
+		ctx.fillRect(0, skyTop, w, fullH);
+	}
+
+	// 2) Deep midnight sky + twinkling starfield
+	if (night > 0.01) {
+		const g = ctx.createLinearGradient(0, skyTop, 0, horizonY);
+		g.addColorStop(0, `rgba(7, 11, 26, ${0.92 * night})`);
+		g.addColorStop(0.62, `rgba(15, 24, 52, ${0.88 * night})`);
+		g.addColorStop(1, `rgba(26, 36, 68, ${0.82 * night})`);
+		ctx.fillStyle = g;
+		ctx.fillRect(0, skyTop, w, fullH);
+
+		for (const st of STREET_STARS) {
+			const tw = 0.42 + 0.58 * Math.sin(time * 2.2 + st.phase);
+			ctx.fillStyle = `rgba(226, 238, 255, ${night * tw * 0.78})`;
+			ctx.beginPath();
+			ctx.arc(st.x * w, skyTop + st.y * band * 0.94, st.r * 0.9, 0, Math.PI * 2);
+			ctx.fill();
+		}
+	}
+
+	// 3) Soft dawn rose-peach glow rising on East (right) horizon
+	if (dawn > 0.01) {
+		const g = ctx.createLinearGradient(0, skyTop, 0, horizonY);
+		g.addColorStop(0, `rgba(54, 82, 146, ${0.34 * dawn})`);
+		g.addColorStop(0.6, `rgba(218, 132, 142, ${0.44 * dawn})`);
+		g.addColorStop(1, `rgba(255, 204, 152, ${0.62 * dawn})`);
+		ctx.fillStyle = g;
+		ctx.fillRect(0, skyTop, w, fullH);
+	}
+
+	// 4) Realistic Atmospheric SUN along the unified East(right) → West(left) arc (u ∈ [0, 0.52])
+	if (u <= 0.54) {
+		const sunP = Math.max(0, Math.min(1, u / 0.52));
+		const pos = celestialArc(sunP, w, skyTop, horizonY);
+		const vis = Math.min(1, pos.elev * 3.4);
+		if (vis > 0.02) {
+			// Horizon warmth increases smoothly as sun nears dawn/sunset
+			const lowWarmth = Math.max(0, 1 - pos.elev * 1.45);
+			const sunR = Math.max(14, w * 0.048);
+
+			// Wide atmospheric Mie scattering bloom (no harsh cartoon flat circle!)
+			const outer = ctx.createRadialGradient(pos.x, pos.y, sunR * 0.15, pos.x, pos.y, sunR * 5.2);
+			outer.addColorStop(0, `rgba(255, 250, 232, ${0.58 * vis})`);
+			outer.addColorStop(0.22, `rgba(255, ${Math.round(228 - lowWarmth * 78)}, ${Math.round(170 - lowWarmth * 110)}, ${0.42 * vis})`);
+			outer.addColorStop(0.55, `rgba(255, ${Math.round(182 - lowWarmth * 72)}, ${Math.round(112 - lowWarmth * 75)}, ${0.16 * vis})`);
+			outer.addColorStop(1, "rgba(255, 120, 50, 0)");
+			ctx.fillStyle = outer;
+			ctx.beginPath();
+			ctx.arc(pos.x, pos.y, sunR * 5.2, 0, Math.PI * 2);
+			ctx.fill();
+
+			// Soft blurred solar core (blends organically into atmospheric glare)
+			const core = ctx.createRadialGradient(pos.x, pos.y, 0, pos.x, pos.y, sunR * 1.35);
+			core.addColorStop(0, `rgba(255, 253, 245, ${0.92 * vis})`);
+			core.addColorStop(0.55, `rgba(255, ${Math.round(240 - lowWarmth * 46)}, ${Math.round(200 - lowWarmth * 92)}, ${0.65 * vis})`);
+			core.addColorStop(1, "rgba(255, 190, 110, 0)");
+			ctx.fillStyle = core;
+			ctx.beginPath();
+			ctx.arc(pos.x, pos.y, sunR * 1.35, 0, Math.PI * 2);
+			ctx.fill();
+
+			// Horizontal sunset refraction glow hugging the wall horizon when sun is low
+			if (lowWarmth > 0.15) {
+				const hGlow = ctx.createRadialGradient(pos.x, horizonY, 6, pos.x, horizonY, w * 0.48);
+				hGlow.addColorStop(0, `rgba(255, 186, 98, ${0.42 * lowWarmth * vis})`);
+				hGlow.addColorStop(1, "rgba(255, 120, 50, 0)");
+				ctx.fillStyle = hGlow;
+				ctx.fillRect(0, horizonY - band * 0.35, w, band * 0.45);
+			}
+		}
+	}
+
+	// 5) Realistic Photographic MOON along the EXACT SAME East(right) → West(left) arc (u ∈ [0.48, 1.0])
+	if (u >= 0.48) {
+		const moonP = Math.max(0, Math.min(1, (u - 0.48) / 0.52));
+		const pos = celestialArc(moonP, w, skyTop, horizonY);
+		const vis = Math.min(1, pos.elev * 3.2) * Math.max(night, 0.25);
+		if (vis > 0.02) {
+			const moonR = Math.max(13, w * 0.044);
+			// Soft silver Rayleigh atmospheric lunar glow
+			const mGlow = ctx.createRadialGradient(pos.x, pos.y, moonR * 0.3, pos.x, pos.y, moonR * 3.8);
+			mGlow.addColorStop(0, `rgba(214, 230, 255, ${0.28 * vis})`);
+			mGlow.addColorStop(0.45, `rgba(130, 165, 235, ${0.10 * vis})`);
+			mGlow.addColorStop(1, "rgba(80, 110, 200, 0)");
+			ctx.fillStyle = mGlow;
+			ctx.beginPath();
+			ctx.arc(pos.x, pos.y, moonR * 3.8, 0, Math.PI * 2);
+			ctx.fill();
+
+			const moonImg = getRealisticMoonSprite();
+			if (moonImg) {
+				ctx.save();
+				ctx.globalAlpha = Math.min(0.94, vis * 0.96);
+				ctx.imageSmoothingEnabled = true;
+				ctx.imageSmoothingQuality = "high";
+				ctx.drawImage(moonImg, pos.x - moonR * 1.15, pos.y - moonR * 1.15, moonR * 2.3, moonR * 2.3);
+				ctx.restore();
+			}
+		}
+	}
+
+	ctx.restore();
+}
+
+/** Atmospheric color grade over clouds only so clouds reflect dusk warmth & night dimness instead of glowing bright white. */
+function drawStreetCloudGrade(
+	ctx: CanvasRenderingContext2D,
+	world: World,
+	time: number,
+	skyTop: number,
+	skyBot: number,
+) {
+	const { dusk, night, dawn } = streetDayPhase(time);
+	if (dusk < 0.01 && night < 0.01 && dawn < 0.01) return;
+	const { w } = world;
+	const band = Math.max(1, skyBot - skyTop);
+	ctx.save();
+	ctx.globalCompositeOperation = "multiply";
+	if (dusk > 0.01) {
+		const g = ctx.createLinearGradient(0, skyTop, 0, skyBot);
+		g.addColorStop(0, `rgba(225, 162, 192, ${0.56 * dusk})`);
+		g.addColorStop(1, `rgba(255, 178, 114, ${0.74 * dusk})`);
+		ctx.fillStyle = g;
+		ctx.fillRect(0, skyTop, w, band);
+	}
+	if (night > 0.01) {
+		ctx.fillStyle = `rgba(54, 70, 118, ${0.80 * night})`;
+		ctx.fillRect(0, skyTop, w, band);
+	}
+	if (dawn > 0.01) {
+		ctx.fillStyle = `rgba(255, 204, 184, ${0.46 * dawn})`;
+		ctx.fillRect(0, skyTop, w, band);
+	}
+	ctx.restore();
+}
+
+/**
+ * Multi-layer physical street lighting over wall & court (ball & HUD drawn later):
+ * - Strictly aligned to exact brick wall coping (`streetWallTop`) so there is ZERO half-lit band seam!
+ * - Multiply shadow grading keeps brick & asphalt textures sharp.
+ * - Dusk golden rim glow & warm sunlit wash; Night uniform cool nocturnal depth + balanced full-court overhead sodium lighting.
+ */
+function drawStreetDayCycle(ctx: CanvasRenderingContext2D, world: World, time: number) {
+	const { dusk, night, dawn } = streetDayPhase(time);
+	if (dusk < 0.008 && night < 0.008 && dawn < 0.008) return;
+	const { w, h, floorY } = world;
+	// Align strictly to the brick coping line so the multiply lighting starts flush with the wall and never spills into the sky.
+	const wallTop = Math.max(0, streetWallTop(world));
+
+	ctx.save();
+
+	// 1) Uniform multiply ambient grading across the entire wall & court
+	ctx.globalCompositeOperation = "multiply";
+	if (dusk > 0.01) {
+		const g = ctx.createLinearGradient(0, wallTop, 0, h);
+		g.addColorStop(0, `rgba(246, 174, 128, ${0.56 * dusk})`);
+		g.addColorStop(0.62, `rgba(202, 124, 116, ${0.60 * dusk})`);
+		g.addColorStop(1, `rgba(146, 98, 122, ${0.66 * dusk})`);
+		ctx.fillStyle = g;
+		ctx.fillRect(0, wallTop, w, h - wallTop);
+	}
+	if (night > 0.01) {
+		const g = ctx.createLinearGradient(0, wallTop, 0, h);
+		g.addColorStop(0, `rgba(42, 56, 102, ${0.84 * night})`);
+		g.addColorStop(0.68, `rgba(34, 46, 86, ${0.86 * night})`);
+		g.addColorStop(1, `rgba(24, 32, 64, ${0.90 * night})`);
+		ctx.fillStyle = g;
+		ctx.fillRect(0, wallTop, w, h - wallTop);
+	}
+	if (dawn > 0.01) {
+		ctx.fillStyle = `rgba(235, 198, 212, ${0.36 * dawn})`;
+		ctx.fillRect(0, wallTop, w, h - wallTop);
+	}
+
+	// 2) Dusk warm golden horizon bounce across coping & court
+	if (dusk > 0.02) {
+		ctx.globalCompositeOperation = "screen";
+		const sunPool = ctx.createRadialGradient(w * 0.32, floorY * 0.72, 18, w * 0.42, floorY * 0.78, w * 0.78);
+		sunPool.addColorStop(0, `rgba(255, 184, 104, ${0.20 * dusk})`);
+		sunPool.addColorStop(1, "rgba(255, 140, 60, 0)");
+		ctx.fillStyle = sunPool;
+		ctx.fillRect(0, wallTop, w, h - wallTop);
+	}
+
+	// 3) Nighttime balanced overhead streetball court sodium lighting (smooth full-height illumination, no half-wall split!)
+	if (night > 0.03) {
+		ctx.globalCompositeOperation = "screen";
+		// Broad smooth overhead court light pool spanning both the brick wall and asphalt floor uniformly
+		const courtLight = ctx.createRadialGradient(w * 0.5, floorY * 0.86, 20, w * 0.5, floorY * 0.82, w * 0.82);
+		courtLight.addColorStop(0, `rgba(255, 224, 156, ${0.26 * night})`);
+		courtLight.addColorStop(0.55, `rgba(255, 198, 120, ${0.12 * night})`);
+		courtLight.addColorStop(1, "rgba(255, 180, 90, 0)");
+		ctx.fillStyle = courtLight;
+		ctx.fillRect(0, wallTop, w, h - wallTop);
+	}
+
 	ctx.restore();
 }
 

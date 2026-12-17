@@ -169,6 +169,7 @@ export const DEV_SCENES: { id: DevSceneId; label: string }[] = [
   { id: "overpass", label: "都市" },
   { id: "train", label: "列车" },
   { id: "blueprint", label: "蓝图" },
+  { id: "factory", label: "工厂" },
 ];
 
 export const DEV_STAGES: { n: number; label: string }[] = [

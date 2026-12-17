@@ -1,4 +1,4 @@
-export type SceneId = "street" | "prison" | "overpass" | "train" | "blueprint";
+export type SceneId = "street" | "prison" | "overpass" | "train" | "blueprint" | "factory";
 export type TrafficTextures = {
   /** Transparent side views facing right; null uses the built-in drawing. */
   sedan: string | null;
@@ -127,14 +127,12 @@ const STREET: ScenePack = {
     fallback: "/game/scenes/street/sky.jpg?v=2",
   },
   clouds: [
-    "/game/scenes/street/clouds/cloud-1.png",
-    "/game/scenes/street/clouds/cloud-2.png",
-    "/game/scenes/street/clouds/cloud-3.png",
-    "/game/scenes/street/clouds/cloud-4.png",
-    "/game/scenes/street/clouds/cloud-5.png",
-    "/game/scenes/street/clouds/cloud-6.png",
-    "/game/scenes/street/clouds/cloud-7.png",
-    "/game/scenes/street/clouds/cloud-8.png",
+    "/game/scenes/street/clouds/cloud-1.png?v=3",
+    "/game/scenes/street/clouds/cloud-2.png?v=3",
+    "/game/scenes/street/clouds/cloud-3.png?v=3",
+    "/game/scenes/street/clouds/cloud-4.png?v=3",
+    "/game/scenes/street/clouds/cloud-5.png?v=3",
+    "/game/scenes/street/clouds/cloud-6.png?v=3",
   ],
   timer: {
     base: "/game/scenes/street/timer-base.png?v=1",
@@ -178,14 +176,12 @@ const PRISON: ScenePack = {
     fallback: "/game/scenes/street/sky.jpg?v=2",
   },
   clouds: [
-    "/game/scenes/street/clouds/cloud-1.png",
-    "/game/scenes/street/clouds/cloud-2.png",
-    "/game/scenes/street/clouds/cloud-3.png",
-    "/game/scenes/street/clouds/cloud-4.png",
-    "/game/scenes/street/clouds/cloud-5.png",
-    "/game/scenes/street/clouds/cloud-6.png",
-    "/game/scenes/street/clouds/cloud-7.png",
-    "/game/scenes/street/clouds/cloud-8.png",
+    "/game/scenes/prison/clouds/cloud-1.png?v=2",
+    "/game/scenes/prison/clouds/cloud-2.png?v=2",
+    "/game/scenes/prison/clouds/cloud-3.png?v=2",
+    "/game/scenes/prison/clouds/cloud-4.png?v=2",
+    "/game/scenes/prison/clouds/cloud-5.png?v=2",
+    "/game/scenes/prison/clouds/cloud-6.png?v=2",
   ],
   timer: {
     base: "/game/scenes/prison/timer-yard-base.png?v=6",
@@ -210,11 +206,21 @@ const PRISON: ScenePack = {
   sfx: STREET_SFX,
 };
 
+const CITY_CLOUDS = [
+  "/game/scenes/city/clouds/cloud-1.png?v=2",
+  "/game/scenes/city/clouds/cloud-2.png?v=2",
+  "/game/scenes/city/clouds/cloud-3.png?v=2",
+  "/game/scenes/city/clouds/cloud-4.png?v=2",
+  "/game/scenes/city/clouds/cloud-5.png?v=2",
+  "/game/scenes/city/clouds/cloud-6.png?v=2",
+];
+
 const OVERPASS: ScenePack = {
   ...STREET,
   id: "overpass",
   index: 3,
   name: "都市",
+  clouds: CITY_CLOUDS,
   traffic: {
     textures: { sedan: null, suv: null, truck: null, bridge: null },
   },
@@ -226,6 +232,7 @@ const TRAIN: ScenePack = {
   id: "train",
   index: 4,
   name: "列车",
+  clouds: CITY_CLOUDS,
 };
 
 /** Same shot shell as street. The grid and blocks are drawn by blueprint.ts. */
@@ -250,7 +257,29 @@ const BLUEPRINT: ScenePack = {
   },
 };
 
-export const SCENES: ScenePack[] = [STREET, PRISON, OVERPASS, TRAIN, BLUEPRINT];
+/** Same shot shell as street. The industrial floor, press, and mech balls are drawn by factory-render.ts. */
+const FACTORY: ScenePack = {
+  ...STREET,
+  id: "factory",
+  index: 6,
+  name: "工厂",
+  hoop: {
+    pad: "#29323e",
+    padHi: "#475569",
+    padLo: "#141a22",
+    rim: "#eab308",
+    rimHi: "#fde047",
+    rimLo: "#a16207",
+    rimBack: "#ca8a04",
+    net: "#e2e8f0",
+    netChar: "#1e293b",
+    netHem: "#ef4444",
+    netHemChar: "#450a0a",
+    netHemFromRow: 3,
+  },
+};
+
+export const SCENES: ScenePack[] = [STREET, PRISON, OVERPASS, TRAIN, BLUEPRINT, FACTORY];
 
 const BY_ID: Record<SceneId, ScenePack> = {
   street: STREET,
@@ -258,6 +287,7 @@ const BY_ID: Record<SceneId, ScenePack> = {
   overpass: OVERPASS,
   train: TRAIN,
   blueprint: BLUEPRINT,
+  factory: FACTORY,
 };
 
 let current: SceneId = "street";

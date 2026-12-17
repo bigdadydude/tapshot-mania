@@ -67,7 +67,7 @@ function parsePlayMode(v: unknown): PlayMode {
 }
 
 function parseScene(v: unknown): SceneId {
-  return v === "prison" || v === "overpass" || v === "train" || v === "blueprint" ? v : "street";
+  return v === "prison" || v === "overpass" || v === "train" || v === "blueprint" || v === "factory" ? v : "street";
 }
 
 function parseGfx(raw: (Partial<Gfx> & { net2?: boolean }) | undefined): Gfx {

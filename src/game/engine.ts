@@ -50,6 +50,9 @@ import { beginTrafficAbsorption, collideTraffic, createTraffic, grantTrafficSafe
 import { TRAIN_INERTIA_K, restoreTrainScroll, getTrainScroll, resetTrainScroll, startTrainScroll, stepTrainScroll, trainGravScale, trainInertiaAccel } from "./train-bg";
 import { consumeBlueprintComboProtection, collideBlueprint, consumeBlueprintLitForHole, getBlueprintClock, getBlueprintRewards, drainBlueprintRecapClears, drainBlueprintRewardEvents, resetBlueprint, resetBlueprintProgress, restoreBlueprintClock, settleBlueprintBasket, stepBlueprint, setBlueprintAllowSeconds, blueprintHudClockBudget, blueprintAppliesClockReward, blueprintRewardToast, BLUEPRINT_CLOCK_SECONDS, type BlueprintClock } from "./blueprint";
 import { drawTrafficAlerts, drawTrafficWorld } from "./traffic-render";
+import { collideFactory, createFactory, drainFactoryEvents, hitTestFactoryButton, pressFactoryButton, stepFactory } from "./factory";
+import { drawFactoryBackdrop, drawFactoryForeground } from "./factory-render";
+import { primeFactoryArt } from "./factory-art";
 import type { Ball, Callout, Gfx, Hoop, HudState, Particle, Phase, PlayMode, TrailPt, World } from "./types";
 import { FIRE_BLAZE, FIRE_IGNITE, FIRE_SMOKE, FIRE_WHITE, fireStage, isClothNet } from "./types";
 import {
@@ -238,6 +241,7 @@ export function createGame(
   setScene(save.scene);
   reloadSceneArt();
   primeArt();
+  primeFactoryArt();
   primeSearchlightLayout();
   const audio = createAudio();
   const reduced =
@@ -245,9 +249,89 @@ export function createGame(
 
   let world: World = layout(390, 844);
   let traffic = createTraffic();
+  let factory = createFactory();
   const trafficEnabled = () => getSceneId() === "overpass" && !(devOn && devScene === "void");
   const trainBackdropOn = () => getSceneId() === "train" && !(devOn && devScene === "void");
   const blueprintOn = () => getSceneId() === "blueprint" && !(devOn && devScene === "void");
+  const factoryOn = () => getSceneId() === "factory" && !(devOn && devScene === "void");
+
+  function processFactoryEvents() {
+    const evs = drainFactoryEvents(factory);
+    if (evs.length === 0) return;
+    let hudDirty = false;
+    for (const ev of evs) {
+      if (ev.type === "beat") {
+        if (phase === "playing" && !paused) audio.factoryBeat();
+      } else if (ev.type === "button") {
+        audio.factoryButton(ev.ok);
+        if (!ev.ok) {
+          callouts.push({ text: "按错!", x: world.w * 0.5, y: world.floorY - 26, life: 0.65, max: 0.65, kind: "tag" });
+        }
+      } else if (ev.type === "crush") {
+        audio.factoryCrush();
+        if (devScoreLock === null) {
+          score += ev.points;
+          if (!devOn && !isRogueMode()) {
+            if (isMinuteMode()) {
+              if (score > bestMinute) { bestMinute = score; persist(); }
+            } else if (score > best) {
+              best = score; persist();
+            }
+          }
+        }
+        if (gfx.impact) camShake = Math.max(camShake, ev.source === "stun" ? 0.22 : 0.14);
+        callouts.push({
+          text: ev.source === "stun" ? `液压压扁 +${ev.points}` : `压扁 +${ev.points}`,
+          x: ev.x,
+          y: ev.y,
+          life: 1.0,
+          max: 1.0,
+          kind: "score",
+        });
+        hudDirty = true;
+      } else if (ev.type === "launch") {
+        audio.factoryLaunch();
+        callouts.push({
+          text: "发射!",
+          x: ev.side < 0 ? world.w * 0.22 : world.w * 0.78,
+          y: world.h * 0.26,
+          life: 0.75,
+          max: 0.75,
+          kind: "tag",
+        });
+      } else if (ev.type === "stun") {
+        callouts.push({
+          text: "昏厥! 推入压扁",
+          x: clamp(ev.x, 70, world.w - 70),
+          y: Math.max(90, ev.y - 30),
+          life: 0.95,
+          max: 0.95,
+          kind: "tag",
+        });
+      } else if (ev.type === "mineBlast") {
+        audio.factoryBlast();
+        callouts.push({
+          text: "炸飞!",
+          x: clamp(ev.x, 56, world.w - 56),
+          y: Math.max(90, ev.y - 26),
+          life: 0.85,
+          max: 0.85,
+          kind: "tag",
+        });
+      } else if (ev.type === "vaporize") {
+        audio.factoryZap();
+        callouts.push({
+          text: "激光蒸发!",
+          x: clamp(ev.x, 64, world.w - 64),
+          y: Math.max(90, ev.y - 26),
+          life: 0.95,
+          max: 0.95,
+          kind: "tag",
+        });
+      }
+    }
+    if (hudDirty) emitHud();
+  }
   let phase: Phase = "title";
   let booted = artProgress().ready;
   let lastLoadN = booted ? 100 : -1;
@@ -1904,6 +1988,7 @@ export function createGame(
     birds = createBirds();
     watchBirds(recap);
     traffic = createTraffic();
+    factory = createFactory();
     watchTraffic(recap);
     ball.trafficSafe = false;
     ball.sootLeft = 0; hoop.sootLeft = 0; if (other) other.sootLeft = 0;
@@ -3228,6 +3313,7 @@ export function createGame(
     birds = createBirds();
     watchBirds(recap);
     traffic = createTraffic();
+    factory = createFactory();
     watchTraffic(recap);
     ball.trafficSafe = false;
     resetBalanceTrialCounters();
@@ -3655,6 +3741,7 @@ export function createGame(
     birds = createBirds();
     watchBirds(recap);
     traffic = createTraffic();
+    factory = createFactory();
     watchTraffic(recap);
     ball.trafficSafe = false;
     madeCount = 0;
@@ -4526,6 +4613,15 @@ export function createGame(
     audio.unlock();
     if (phase === "over") return;
     e.preventDefault();
+    if (phase === "playing" && factoryOn() && !paused && !buzzer && !timeUp) {
+      const point = pointerWorld(e);
+      const hitColor = hitTestFactoryButton(world, point.x, point.y);
+      if (hitColor) {
+        pressFactoryButton(factory, world, hitColor);
+        processFactoryEvents();
+        return;
+      }
+    }
     if (phase === "playing" && isHacker() && hackerAwaken && !hackerJumpLocked && chargeIsFull(hackerCharge)) {
       const point = pointerWorld(e);
       if (pointerOnRainPhone(world, point.x, point.y)) {
@@ -4792,6 +4888,16 @@ export function createGame(
       }
       return;
     }
+    if (phase === "playing" && factoryOn() && !paused && !buzzer && !timeUp) {
+      if (e.code === "Digit1" || e.code === "Digit2" || e.code === "Digit3") {
+        e.preventDefault();
+        audio.unlock();
+        const color = e.code === "Digit1" ? "red" : e.code === "Digit2" ? "yellow" : "blue";
+        pressFactoryButton(factory, world, color);
+        processFactoryEvents();
+        return;
+      }
+    }
     if (birdOwnsBall(birds)) return;
     if (e.code !== "Space" && e.code !== "ArrowUp") return;
     e.preventDefault();
@@ -4832,6 +4938,7 @@ export function createGame(
     birds = createBirds();
     watchBirds(recap);
     traffic = createTraffic();
+    factory = createFactory();
     watchTraffic(recap);
     ball.trafficSafe = false;
     phase = "title";
@@ -5612,7 +5719,21 @@ export function createGame(
       }
       if (holeOn) beginTrafficAbsorption(traffic, holeX, holeY);
     }
-    ball.trafficSafe = trafficEnabled() && traffic.safeLeft > 0;
+    if (factoryOn()) {
+      const wasVaporized = factory.vaporizeLeft > 0;
+      stepFactory(factory, world, dt, phase === "playing", phase === "playing");
+      if (wasVaporized && factory.vaporizeLeft <= 0) {
+        const safeSide = factory.mech && factory.mech.x < world.w * 0.5 ? 0.74 : 0.26;
+        ball.x = world.w * safeSide;
+        ball.y = world.floorY - ball.r;
+        ball.vx = 0;
+        ball.vy = 0;
+        ball.omega = 0;
+        ball.scored = false;
+      }
+      processFactoryEvents();
+    }
+    ball.trafficSafe = (trafficEnabled() && traffic.safeLeft > 0) || (factoryOn() && factory.safeLeft > 0);
     ball.trafficNearMiss = trafficEnabled() ? traffic.nearMiss : 0;
     if (tapLock > 0) tapLock -= dt;
     if (scoredLock > 0) scoredLock -= dt;
@@ -6051,6 +6172,34 @@ export function createGame(
       }
       showBlueprintRewards();
       const rocketFreeY=ball.y,rocketFreeVy=ball.vy;
+      if (!hackerScripted && factoryOn() && phase === "playing") {
+        if (factory.vaporizeLeft > 0) {
+          ball.x = -9999;
+          ball.y = -9999;
+          ball.vx = 0;
+          ball.vy = 0;
+        } else {
+          const fRes = collideFactory(factory, world, ball, prevBallX, prevBallY, {
+            immune: quantumTunnelLeft > 0 || (isSuper() && superBall.shield) || hacking,
+          });
+          if (fRes.vaporized) {
+            breakComboStreak();
+            ball.x = -9999;
+            ball.y = -9999;
+            ball.vx = 0;
+            ball.vy = 0;
+            if (gfx.impact) camShake = Math.max(camShake, 0.24);
+          } else if (fRes.blasted) {
+            shotAirborne = true;
+            if (gfx.impact) camShake = Math.max(camShake, 0.2);
+          } else if (fRes.hitMech) {
+            shotAirborne = true;
+            if (gfx.impact) camShake = Math.max(camShake, 0.12);
+            audio.board(0.75);
+          }
+          processFactoryEvents();
+        }
+      }
       if (!hackerScripted && trafficEnabled() && phase === "playing") {
         const vectorIncoming = {vx:ball.vx,vy:ball.vy};
         if (holeOn) beginTrafficAbsorption(traffic, holeX, holeY);
@@ -7883,6 +8032,7 @@ export function createGame(
             scoreFlash,
             (c) => {
               const pack = getScene().traffic;
+              if (factoryOn()) drawFactoryBackdrop(c, world, factory, time);
               if (trafficEnabled() && pack) drawTrafficWorld(c, traffic, world, pack.textures, time);
               stageMod.drawWorldBack?.(c, world, time);
               if (isSuper() && !birdOwnsBall(birds)) {
@@ -7898,6 +8048,7 @@ export function createGame(
             phase === "playing" && isHacker() && hackerAwaken,
             (c) => {
               stageMod.drawWorld?.(c, world, time);
+              if (factoryOn()) drawFactoryForeground(c, world, factory, time);
               if (trafficEnabled()) drawTrafficAlerts(c, traffic, world, ball);
               if (isSuper()) drawSuperAura(c, superBall, ball);
             },
@@ -8114,7 +8265,7 @@ export function createGame(
       emitHud();
     },
     setScene(id) {
-      if (id !== "street" && id !== "prison" && id !== "overpass" && id !== "train" && id !== "blueprint") return;
+      if (id !== "street" && id !== "prison" && id !== "overpass" && id !== "train" && id !== "blueprint" && id !== "factory") return;
       applyScenePack(id);
       if (devOn && devScene !== "void") {
         devScene = id;
